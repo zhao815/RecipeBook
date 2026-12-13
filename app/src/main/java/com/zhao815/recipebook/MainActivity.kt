@@ -1,6 +1,6 @@
-package com.example.recipebook
+package com.zhao815.recipebook
 
-import android.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -16,31 +17,47 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import com.example.recipebook.data.Backup
-import com.example.recipebook.data.ImageMatcher
-import com.example.recipebook.data.IngredientRow
-import com.example.recipebook.data.Recipe
-import com.example.recipebook.data.Store
-import com.example.recipebook.data.StepRow
-import com.example.recipebook.ui.Palette
-import com.example.recipebook.ui.button
-import com.example.recipebook.ui.card
-import com.example.recipebook.ui.coverArea
-import com.example.recipebook.ui.dp
-import com.example.recipebook.ui.hint
-import com.example.recipebook.ui.input
-import com.example.recipebook.ui.inputBox
-import com.example.recipebook.ui.label
-import com.example.recipebook.ui.largeImage
-import com.example.recipebook.ui.photoCard
-import com.example.recipebook.ui.rounded
-import com.example.recipebook.ui.row
-import com.example.recipebook.ui.smallButton
-import com.example.recipebook.ui.stepBadge
-import com.example.recipebook.ui.thumb
-import com.example.recipebook.ui.title
-import com.example.recipebook.ui.toast
-import com.example.recipebook.ui.InlineVideoPlayer
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.zhao815.recipebook.data.Backup
+import com.zhao815.recipebook.data.ImageMatcher
+import com.zhao815.recipebook.data.IngredientRow
+import com.zhao815.recipebook.data.Recipe
+import com.zhao815.recipebook.data.Store
+import com.zhao815.recipebook.data.StepRow
+import com.zhao815.recipebook.ui.Palette
+import com.zhao815.recipebook.ui.dangerButton
+import com.zhao815.recipebook.ui.divider
+import com.zhao815.recipebook.ui.emptyState
+import com.zhao815.recipebook.ui.searchField
+import com.zhao815.recipebook.ui.segmentedControl
+import com.zhao815.recipebook.ui.styleSegment
+import com.zhao815.recipebook.ui.addRow
+import com.zhao815.recipebook.ui.button
+import com.zhao815.recipebook.ui.card
+import com.zhao815.recipebook.ui.coverArea
+import com.zhao815.recipebook.ui.dp
+import com.zhao815.recipebook.ui.formField
+import com.zhao815.recipebook.ui.formRow
+import com.zhao815.recipebook.ui.groupCard
+import com.zhao815.recipebook.ui.hint
+import com.zhao815.recipebook.ui.input
+import com.zhao815.recipebook.ui.inputBox
+import com.zhao815.recipebook.ui.insetDivider
+import com.zhao815.recipebook.ui.label
+import com.zhao815.recipebook.ui.largeImage
+import com.zhao815.recipebook.ui.linkButton
+import com.zhao815.recipebook.ui.photoCard
+import com.zhao815.recipebook.ui.removeButton
+import com.zhao815.recipebook.ui.rounded
+import com.zhao815.recipebook.ui.row
+import com.zhao815.recipebook.ui.smallButton
+import com.zhao815.recipebook.ui.stepBadge
+import com.zhao815.recipebook.ui.textButton
+import com.zhao815.recipebook.ui.thumb
+import com.zhao815.recipebook.ui.title
+import com.zhao815.recipebook.ui.toast
+import com.zhao815.recipebook.ui.InlineVideoPlayer
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -54,13 +71,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var topAction: TextView
     private lateinit var topBack: TextView
     private lateinit var detailOps: LinearLayout
+    /** 底部主导航。详情页、编辑页是子页面，要收起来。 */
+    private lateinit var tabBar: LinearLayout
 
-    private val tabViews = mutableMapOf<String, TextView>()
+    private val tabViews = mutableMapOf<String, LinearLayout>()
 
     private var view = "list"
     private var query = ""
     private var currentId = ""
     private var draft: Recipe? = null
+    /** 进编辑页那一刻的草稿快照（JSON 串），用来判断有没有改过、要不要拦一下问保存。 */
+    private var editBase: String? = null
     private var uiBuilt = false
 
     /** 当前页面上的就地播放器，切页或退出时统一暂停/释放。 */
@@ -84,6 +105,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Palette.init(this)
         Store.init(this)
 
         // 系统返回（含侧滑手势）：详情页/编辑页先回列表，只有列表页才真的退出软件。
@@ -100,11 +122,7 @@ class MainActivity : AppCompatActivity() {
                         view = "list"
                         render()
                     }
-                    "edit" -> {
-                        draft = null
-                        view = if (currentId.isEmpty()) "list" else "detail"
-                        render()
-                    }
+                    "edit" -> confirmLeaveEdit { leaveEditNow() }
                     else -> { // images / settings
                         view = "list"
                         render()
@@ -121,7 +139,7 @@ class MainActivity : AppCompatActivity() {
 
         val fmt = Store.formatVersion()
         if (fmt != Store.FORMAT_VERSION) {
-            AlertDialog.Builder(this)
+            MaterialAlertDialogBuilder(this)
                 .setTitle("数据格式对不上")
                 .setMessage("这套数据按第 $fmt 版存，本软件只认第 ${Store.FORMAT_VERSION} 版。不会硬读，请先导入对应版本的备份。")
                 .setPositiveButton("知道了", null)
@@ -134,26 +152,28 @@ class MainActivity : AppCompatActivity() {
         }
 
         val bar = row().apply {
-            setBackgroundColor(Palette.CARD)
-            setPadding(dp(16), dp(14), dp(16), dp(12))
+            setBackgroundColor(Palette.BG)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            minimumHeight = dp(56)
         }
         topBack = TextView(this).apply {
-            text = "‹ 返回"
-            textSize = 15f
-            setTextColor(Palette.ACCENT)
-            setPadding(0, 0, dp(14), 0)
+            text = "←"
+            textSize = 24f
+            setTextColor(Palette.TEXT)
+            setPadding(0, 0, dp(12), 0)
             visibility = android.view.View.GONE
             setOnClickListener { onBackArrow() }
         }
         topTitle = TextView(this).apply {
             text = "菜谱本"
-            textSize = 19f
+            textSize = 20f
             setTextColor(Palette.TEXT)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
         topAction = TextView(this).apply {
-            textSize = 14f
+            textSize = 16f
             setTextColor(Palette.ACCENT)
-            setPadding(dp(12), 0, 0, 0)
+            setPadding(dp(8), 0, 0, 0)
             setOnClickListener { onTopAction() }
         }
         bar.addView(topBack)
@@ -166,7 +186,7 @@ class MainActivity : AppCompatActivity() {
 
         page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(14), dp(14), dp(14), dp(56))
         }
         scroll = ScrollView(this).apply { setBackgroundColor(Palette.BG) }
         scroll.addView(page, FrameLayout.LayoutParams(
@@ -184,7 +204,7 @@ class MainActivity : AppCompatActivity() {
             visibility = android.view.View.GONE
         }
         val editAct = button("编辑") { Store.get(currentId)?.let { startEdit(it) } }
-        val delAct = button("删除") { Store.get(currentId)?.let { confirmDelete(it) } }
+        val delAct = dangerButton("删除") { Store.get(currentId)?.let { confirmDelete(it) } }
         detailOps.addView(editAct, lpWeight(1f).apply { rightMargin = dp(6) })
         detailOps.addView(delAct, lpWeight(1f).apply { leftMargin = dp(6) })
         root.addView(detailOps, LinearLayout.LayoutParams(
@@ -192,34 +212,84 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
 
-        val tabs = row().apply {
-            setBackgroundColor(Palette.CARD)
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-        }
-        listOf("list" to "菜谱", "images" to "图文件夹", "settings" to "设置").forEach { (key, text) ->
-            val t = TextView(this).apply {
-                this.text = text
-                textSize = 14f
-                gravity = Gravity.CENTER
-                setTextColor(Palette.MUTED)
-                setPadding(dp(6), dp(10), dp(6), dp(10))
-                setOnClickListener {
-                    view = key
-                    currentId = ""
-                    draft = null
-                    render()
-                }
+        val tabDefs = listOf("list" to "菜谱", "images" to "图文件夹", "settings" to "设置")
+        val tabs = segmentedControl(tabDefs) { key ->
+            val go = {
+                view = key
+                currentId = ""
+                draft = null
+                editBase = null
+                render()
             }
-            tabViews[key] = t
-            tabs.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            // 正在编辑且改过东西时，切标签也要先问一句，不能静默丢掉草稿。
+            if (view == "edit") confirmLeaveEdit(go) else go()
         }
-        root.addView(tabs, LinearLayout.LayoutParams(
+        // 把每一段登记进 tabViews，render() 才能给选中的那段换上白色药丸 + 粗体。
+        tabDefs.forEachIndexed { i, (key, _) ->
+            tabViews[key] = tabs.getChildAt(i) as LinearLayout
+        }
+        // 底部标签栏：给一层不透明底衬，滚动内容不会从药丸两侧透出来。
+        tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Palette.BG)
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        tabBar.addView(tabs, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(40)
+        ).apply {
+            leftMargin = dp(14)
+            rightMargin = dp(14)
+        })
+        root.addView(tabBar, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
 
         setContentView(root)
+
+        // Material 3 在 Android 15 起强制全面屏：顶栏要避开状态栏，底栏要避开手势条。
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(v.paddingLeft, bars.top, v.paddingRight, bars.bottom)
+            insets
+        }
+
+        // 键盘弹出时把底部标签收起来。iOS 里键盘就是直接把 Tab Bar 盖住，
+        // 不会像 adjustResize 那样把它顶到屏幕中间、压住正在填的字段。
+        root.viewTreeObserver.addOnGlobalLayoutListener {
+            val shrunkPx = resources.displayMetrics.heightPixels - root.height
+            // 子页面（详情/编辑）本来就不显示底部导航；键盘弹起时也收起来。
+            // 这里要一起判断，否则监听器会把 render() 里设好的隐藏状态又改回显示。
+            val subPage = view == "detail" || view == "edit"
+            tabBar.visibility = when {
+                subPage -> android.view.View.GONE
+                shrunkPx > dp(140) -> android.view.View.GONE
+                else -> android.view.View.VISIBLE
+            }
+        }
+
         render()
+        maybeShowGuide()
+    }
+
+    /** 这些说明只在第一次打开时说一遍，不往每个页面上贴小字。 */
+    private fun maybeShowGuide() {
+        val sp = getSharedPreferences("recipebook", MODE_PRIVATE)
+        if (sp.getBoolean("guide_shown", false)) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("菜谱本")
+            .setMessage(
+                "菜谱、照片、视频都存在 文档/菜谱本，文件管理器里能直接看到、整套拷走。\n\n" +
+                    "不联网、不上传、不用账号。\n\n" +
+                    "图文件夹里，文件名就是食材名（多个叫法用顿号隔开），菜谱里同名的食材会自动配上图。\n\n" +
+                    "手机丢了、换手机：设置里导一个 ZIP 存档。"
+            )
+            .setPositiveButton("开始用") { _, _ ->
+                sp.edit().putBoolean("guide_shown", true).apply()
+            }
+            .setCancelable(false)
+            .show()
     }
 
     override fun onResume() {
@@ -290,9 +360,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun section(text: String): TextView = TextView(this).apply {
         this.text = text
-        textSize = 15f
-        setTextColor(Palette.ACCENT)
-        setPadding(0, dp(22), 0, dp(10))
+        textSize = 14f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setTextColor(Palette.MUTED)
+        setPadding(dp(4), dp(24), 0, dp(8))
     }
 
     private fun simpleWatcher(onChange: (String) -> Unit): TextWatcher = object : TextWatcher {
@@ -317,8 +388,8 @@ class MainActivity : AppCompatActivity() {
     private fun onBackArrow() {
         when (view) {
             "edit" -> {
-                draft = null
-                view = if (currentId.isEmpty()) "list" else "detail"
+                confirmLeaveEdit { leaveEditNow() }
+                return
             }
             else -> {
                 currentId = ""
@@ -328,17 +399,82 @@ class MainActivity : AppCompatActivity() {
         render()
     }
 
+    // ---------- 编辑页的「未保存」保护 ----------
+
+    private fun snapshotOf(r: Recipe): String = r.toJson().toString()
+
+    /** 草稿和进页时的快照不一样，就算改过；新建时全空则不算。 */
+    private fun editDirty(): Boolean {
+        val d = draft ?: return false
+        val base = editBase ?: return true
+        return snapshotOf(d) != base
+    }
+
+    private fun leaveEditNow() {
+        draft = null
+        editBase = null
+        view = if (currentId.isEmpty()) "list" else "detail"
+        render()
+    }
+
+    /**
+     * 退出编辑页前先看一眼：没改过就安静地走，改过就弹一句问保存，
+     * 免得误触返回（或误点底部标签）把刚填的东西全丢了。
+     */
+    private fun confirmLeaveEdit(onLeave: () -> Unit) {
+        val d = draft
+        if (d == null || !editDirty()) {
+            draft = null
+            editBase = null
+            onLeave()
+            return
+        }
+        val isNew = currentId.isEmpty()
+        val dlg = MaterialAlertDialogBuilder(this)
+            .setTitle(if (isNew) "这道菜还没保存" else "改动还没保存")
+            .setMessage(
+                if (isNew) "刚填的内容还没存进菜谱，直接离开会全部丢掉。"
+                else "现在离开会还原成改之前的样子。"
+            )
+            .setPositiveButton("保存") { _, _ ->
+                if (persistDraft()) {
+                    toast("存好了")
+                    onLeave()
+                }
+            }
+            .setNegativeButton("不保存") { _, _ ->
+                draft = null
+                editBase = null
+                onLeave()
+            }
+            .setNeutralButton("继续编辑", null)
+            .create()
+        dlg.setOnCancelListener { /* 点空白或再按返回：留在编辑页，什么都不丢 */ }
+        dlg.show()
+        // 三个按钮按轻重排好颜色：保存（主，accent 粗体）/ 不保存（红）/ 继续编辑（次要灰）。
+        dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).apply {
+            setTextColor(Palette.ACCENT)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setTextColor(Palette.DANGER)
+        dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setTextColor(Palette.MUTED)
+    }
+
     private fun render() {
         stopInlineVideo()
         page.removeAllViews()
         scroll.scrollTo(0, 0)
         topBack.visibility = if (view == "detail" || view == "edit")
             android.view.View.VISIBLE else android.view.View.GONE
+        topAction.visibility = if (view == "detail") android.view.View.GONE else android.view.View.VISIBLE
         detailOps.visibility = if (view == "detail")
             android.view.View.VISIBLE else android.view.View.GONE
+        // 详情页、编辑页是菜谱的子页面，底部主导航让位给页面本身
+        tabBar.visibility = if (view == "detail" || view == "edit")
+            android.view.View.GONE else android.view.View.VISIBLE
         tabViews.forEach { (key, t) ->
             val active = key == view || ((view == "detail" || view == "edit") && key == "list")
-            t.setTextColor(if (active) Palette.ACCENT else Palette.MUTED)
+            styleSegment(t, active)
         }
         when (view) {
             "list" -> renderList()
@@ -353,6 +489,7 @@ class MainActivity : AppCompatActivity() {
         when (view) {
             "list" -> {
                 draft = Recipe()
+                editBase = snapshotOf(draft!!)
                 currentId = ""
                 view = "edit"
                 render()
@@ -370,6 +507,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startEdit(r: Recipe) {
         draft = r.deepCopy()
+        editBase = snapshotOf(draft!!)
         view = "edit"
         render()
     }
@@ -419,7 +557,7 @@ class MainActivity : AppCompatActivity() {
         topTitle.text = "菜谱本"
         topAction.text = "＋ 新建"
 
-        val search = input("搜菜名、食材名，比如 排骨", query)
+        val search = searchField("搜菜名、食材名，比如 排骨", query)
         search.addTextChangedListener(simpleWatcher { q ->
             query = q
             fillRecipeList(listBox, q)
@@ -438,8 +576,7 @@ class MainActivity : AppCompatActivity() {
         box.removeAllViews()
         val all = Store.listRecipes()
         if (all.isEmpty()) {
-            box.addView(hint("还没有菜谱。点右上角「＋ 新建」录第一道。"))
-            box.addView(hint("软件是个空壳，菜谱、照片、视频全靠你自己填。"))
+            box.addView(emptyState("还没有菜谱。点右上角「＋ 新建」录第一道；\n菜谱、照片、视频全靠你自己填。"))
             return
         }
 
@@ -454,7 +591,7 @@ class MainActivity : AppCompatActivity() {
             box.addView(label("找到 ${matched.size} 道", 12f).apply { setPadding(0, 0, 0, dp(8)) })
         }
         if (matched.isEmpty()) {
-            box.addView(hint("没找到跟「$key」沾边的菜。换个词试试。"))
+            box.addView(emptyState("没找到跟「$key」沾边的菜。换个词试试。"))
             return
         }
 
@@ -489,12 +626,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun ingredientLine(item: IngredientRow, images: List<File>): LinearLayout =
         row().apply {
-            background = inputBox(false)
-            setPadding(dp(12), dp(11), dp(12), dp(11))
+            setPadding(dp(12), dp(13), dp(12), dp(13))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            )
             val matched = ImageMatcher.resolve(item.name, item.image, images)
             val name = label(item.name, 15f, Palette.TEXT)
             if (matched != null) {
@@ -509,16 +645,15 @@ class MainActivity : AppCompatActivity() {
             addView(amount)
         }
 
-    /** 出品/储存的一项：标题 + 内容，带描边框，内容可换行。 */
+    /** 出品/储存的一项：小标题 + 内容，行间发丝分隔，内容可换行。 */
     private fun specLine(name: String, value: String): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = inputBox(false)
-            setPadding(dp(12), dp(11), dp(12), dp(11))
+            setPadding(dp(12), dp(12), dp(12), dp(13))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            )
             addView(label(name, 12f, Palette.ACCENT))
             addView(label(value, 15f, Palette.TEXT).apply { setPadding(0, dp(6), 0, 0) })
         }
@@ -566,12 +701,31 @@ class MainActivity : AppCompatActivity() {
 
         val images = Store.images()
         page.addView(section("食材"))
-        if (r.ingredients.isEmpty()) page.addView(hint("没填")) else
-            r.ingredients.forEach { page.addView(ingredientLine(it, images)) }
+        if (r.ingredients.isEmpty()) {
+            page.addView(hint("没填"))
+        } else {
+            val ingCard = groupCard()
+            // 全空的行（比如加了一行又没填）不占位置
+            r.ingredients.filter { it.name.isNotBlank() || it.amount.isNotBlank() }
+                .forEachIndexed { i, item ->
+                    if (i > 0) ingCard.addView(insetDivider(12))
+                    ingCard.addView(ingredientLine(item, images))
+                }
+            page.addView(ingCard)
+        }
 
         page.addView(section("调料"))
-        if (r.seasonings.isEmpty()) page.addView(hint("没填")) else
-            r.seasonings.forEach { page.addView(ingredientLine(it, images)) }
+        if (r.seasonings.isEmpty()) {
+            page.addView(hint("没填"))
+        } else {
+            val seaCard = groupCard()
+            r.seasonings.filter { it.name.isNotBlank() || it.amount.isNotBlank() }
+                .forEachIndexed { i, item ->
+                    if (i > 0) seaCard.addView(insetDivider(12))
+                    seaCard.addView(ingredientLine(item, images))
+                }
+            page.addView(seaCard)
+        }
 
         page.addView(section("操作步骤"))
         if (r.steps.isEmpty()) page.addView(hint("没填")) else
@@ -603,15 +757,19 @@ class MainActivity : AppCompatActivity() {
         ).filter { it.second.isNotBlank() }
         if (specs.isNotEmpty()) {
             page.addView(section("出品与储存"))
-            specs.forEach { (name, value) -> page.addView(specLine(name, value)) }
+            val specCard = groupCard()
+            specs.forEachIndexed { i, (name, value) ->
+                if (i > 0) specCard.addView(insetDivider(12))
+                specCard.addView(specLine(name, value))
+            }
+            page.addView(specCard)
         }
 
-        // 编辑/删除/返回都在固定操作栏和顶部返回，页面底部不再堆按钮。
-        page.addView(hint("— 到底了 —"))
+
     }
 
     private fun confirmDelete(r: Recipe) {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("删掉「${r.name}」？")
             .setPositiveButton("删") { _, _ ->
                 Store.delete(r.id)
@@ -625,16 +783,10 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- 编辑 ----------
 
+    /** 成品照容器：只有图（或居中占位），移除/更换按钮由外层卡片底行放。 */
     private fun refreshCover(holder: LinearLayout, d: Recipe) {
         holder.removeAllViews()
-        val f = Store.imageFile(d.cover)
-        if (f != null) holder.addView(largeImage(f, 180)) else holder.addView(hint("还没挂成品照"))
-        if (d.cover != null) {
-            holder.addView(smallButton("移除成品照") {
-                d.cover = null
-                refreshCover(holder, d)
-            })
-        }
+        holder.addView(coverArea(Store.imageFile(d.cover), 180))
     }
 
     private fun pickForRow(item: IngredientRow, images: List<File>, done: () -> Unit) {
@@ -643,7 +795,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val names = images.map { it.name }.toTypedArray()
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("给「${item.name}」挑一张图")
             .setItems(names) { _, which ->
                 item.image = names[which]
@@ -656,87 +808,100 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 食材 / 调料：一整块分组卡，一行一样——
+     * 左 36dp 小图（点它手动挑图）→ 名字字段 → 右缘固定宽用量字段 → 26dp 删除圆钮。
+     * 行间发丝线从名字处缩进；组底一条「＋ 添加」行。不再每样一个卡片、三行堆叠。
+     */
     private fun buildRows(list: MutableList<IngredientRow>, holder: LinearLayout, what: String) {
         holder.removeAllViews()
         val images = Store.images()
-        list.forEachIndexed { i, item ->
-            val c = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = rounded(Palette.CARD, 12)
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-            }
+        val c = groupCard()
 
-            // 第一行只放名字，宽一点，中文提示不会被挤没。
-            val nameLine = row()
-            val name = input("${what}名（照常打）", item.name)
+        if (list.isEmpty()) {
+            val empty = formRow(46)
+            empty.addView(label("还没有$what", 13f))
+            c.addView(empty)
+        }
+
+        list.forEachIndexed { i, item ->
+            if (i > 0) c.addView(insetDivider(60))
+            val r = formRow(54)
+
+            val matched = ImageMatcher.resolve(item.name, item.image, images)
+            // 没图时给一个轻量的「＋」占位，暗示这里可以手动挑图。
+            val pic: View = if (matched != null) thumb(matched, 36) else TextView(this).apply {
+                text = "＋"
+                textSize = 14f
+                setTextColor(Palette.MUTED)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                background = rounded(Palette.LINE, 6)
+            }
+            pic.setOnClickListener {
+                pickForRow(item, images) { buildRows(list, holder, what) }
+            }
+            r.addView(pic, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(10) })
+
+            val name = formField("${what}名", item.name)
             name.addTextChangedListener(simpleWatcher { item.name = it })
-            nameLine.addView(name, lpWeight(1f))
-            val del = smallButton("删除") {
+            r.addView(name, lpWeight(1f))
+
+            val amount = formField("用量", item.amount, size = 14f, end = true)
+            amount.setTextColor(Palette.ACCENT)
+            amount.addTextChangedListener(simpleWatcher { item.amount = it })
+            r.addView(amount, LinearLayout.LayoutParams(
+                dp(74), LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                leftMargin = dp(10)
+                rightMargin = dp(8)
+            })
+
+            r.addView(removeButton {
                 list.removeAt(i)
                 buildRows(list, holder, what)
-            }
-            nameLine.addView(del, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = dp(10) })
-            c.addView(nameLine)
-
-            // 第二行：用量单独一格，配上了图就在右边显示小图。
-            val amountLine = row().apply { setPadding(0, dp(12), 0, 0) }
-            amountLine.addView(label("用量", 13f))
-            val amount = input("5g / 少许 / 半个", item.amount)
-            amount.addTextChangedListener(simpleWatcher { item.amount = it })
-            amountLine.addView(amount, LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-            ).apply { leftMargin = dp(10) })
-            val matched = ImageMatcher.resolve(item.name, item.image, images)
-            if (matched != null) {
-                val t = thumb(matched, 40)
-                t.layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
-                    leftMargin = dp(10)
-                }
-                amountLine.addView(t)
-            }
-            c.addView(amountLine)
-
-            // 第三行：挑图入口和状态各占一行，不跟输入框抢地方。
-            val ops = row().apply { setPadding(0, dp(12), 0, 0) }
-            ops.addView(smallButton("手动挑图") {
-                pickForRow(item, images) { buildRows(list, holder, what) }
             })
-            c.addView(ops)
-            c.addView(hint(if (item.image != null) "已指定：${item.image}" else "留空 = 按名字自动配"))
-            holder.addView(c, lpMatch())
+            c.addView(r)
         }
-        holder.addView(button("＋ 加$what") {
+
+        c.addView(addRow("＋ 添加$what") {
             list.add(IngredientRow())
             buildRows(list, holder, what)
         })
+        holder.addView(c)
+
     }
 
+    /**
+     * 操作步骤：一步一张分组卡——序号 +「第 N 步」+ 行尾减号、无边框多行正文、
+     * 底部「挂图 / 挂视频 / 清掉媒体」链接按钮，媒体预览收在同一张卡里。
+     */
     private fun buildSteps(list: MutableList<StepRow>, holder: LinearLayout) {
         holder.removeAllViews()
         list.forEachIndexed { i, s ->
-            val c = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = rounded(Palette.CARD, 12)
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-            }
-            val head = row().apply { setPadding(0, 0, 0, dp(10)) }
-            head.addView(label("第 ${i + 1} 步", 13f, Palette.ACCENT), lpWeight(1f))
-            head.addView(smallButton("删除") {
+            val c = groupCard()
+
+            val head = row().apply { setPadding(dp(14), dp(10), dp(10), 0) }
+            head.addView(stepBadge(i + 1))
+            head.addView(label("第 ${i + 1} 步", 13f, Palette.ACCENT).apply {
+                setPadding(dp(8), 0, 0, 0)
+            }, lpWeight(1f))
+            head.addView(removeButton {
                 list.removeAt(i)
                 buildSteps(list, holder)
             })
             c.addView(head)
 
-            val text = input("这一步怎么做", s.text, single = false)
+            val text = formField("写清楚这一步怎么做", s.text, single = false)
             text.minLines = 2
             text.addTextChangedListener(simpleWatcher { s.text = it })
-            c.addView(text, lpMatch())
+            c.addView(text, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(14), dp(2), dp(14), dp(6)) })
 
-            val ops = row()
-            val pickImage = smallButton("挂图") {
+            val ops = row().apply { setPadding(dp(6), 0, dp(10), dp(6)) }
+            ops.addView(linkButton("添加图片") {
                 chooseMedia(arrayOf("image/*")) { uri ->
                     val n = Store.importMedia(this, uri, "image", null)
                     if (n != null) {
@@ -744,8 +909,8 @@ class MainActivity : AppCompatActivity() {
                         buildSteps(list, holder)
                     } else toast("搬图失败")
                 }
-            }
-            val pickVideo = smallButton("挂视频") {
+            })
+            ops.addView(linkButton("添加视频") {
                 chooseMedia(arrayOf("video/*")) { uri ->
                     val n = Store.importMedia(this, uri, "video", null)
                     if (n != null) {
@@ -753,48 +918,67 @@ class MainActivity : AppCompatActivity() {
                         buildSteps(list, holder)
                     } else toast("搬视频失败")
                 }
+            })
+            ops.addView(android.view.View(this), lpWeight(1f))
+            if (s.image != null || s.video != null) {
+                ops.addView(linkButton("移除图片和视频", Palette.DANGER) {
+                    s.image = null
+                    s.video = null
+                    buildSteps(list, holder)
+                })
             }
-            ops.addView(pickImage, lpWeight(1f).apply { rightMargin = dp(6) })
-            ops.addView(pickVideo, lpWeight(1f).apply { leftMargin = dp(6) })
             c.addView(ops)
 
             Store.imageFile(s.image)?.let { f ->
                 val img = largeImage(f, 150)
                 img.layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(150)
-                ).apply { topMargin = dp(12) }
+                ).apply { setMargins(dp(14), dp(2), dp(14), dp(10)) }
                 c.addView(img)
             }
             Store.videoFile(s.video)?.let { f ->
-                c.addView(inlineVideo(f, "已挂视频：" + f.name))
+                val v = inlineVideo(f, "已挂视频：" + f.name)
+                v.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(dp(14), dp(2), dp(14), dp(8)) }
+                c.addView(v)
             }
-
-            if (s.image != null || s.video != null) {
-                val tags = mutableListOf<String>()
-                s.image?.let { tags.add("图：$it") }
-                s.video?.let { tags.add("视频：$it") }
-                c.addView(hint(tags.joinToString("  ·  ")))
-                c.addView(smallButton("清掉这步的媒体") {
-                    s.image = null
-                    s.video = null
-                    buildSteps(list, holder)
-                })
-            }
-            holder.addView(c, lpMatch())
+            holder.addView(c)
         }
-        holder.addView(button("＋ 加一步") {
+
+        val addCard = groupCard()
+        addCard.addView(addRow("＋ 添加一步") {
             list.add(StepRow())
             buildSteps(list, holder)
         })
+        holder.addView(addCard)
     }
 
-    /** 编辑页里"出品与储存"的一项：小标题 + 多行输入框。 */
-    private fun specInput(name: String, hintText: String, value: String, lines: Int = 2, onEdit: (String) -> Unit) {
-        page.addView(label(name, 13f, Palette.ACCENT).apply { setPadding(0, 0, 0, dp(6)) })
-        val box = input(hintText, value, single = false)
-        box.minLines = lines
-        box.addTextChangedListener(simpleWatcher { onEdit(it) })
-        page.addView(box, lpMatch())
+    /** 出品与储存的一项：标签在上（12pt muted）+ 无边框多行字段，项间发丝分隔。 */
+    private fun specInput(
+        holder: LinearLayout,
+        name: String,
+        hintText: String,
+        value: String,
+        lines: Int = 2,
+        last: Boolean = false,
+        onEdit: (String) -> Unit
+    ) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+        }
+        box.addView(label(name, 12f, Palette.MUTED))
+        val field = formField(hintText, value, single = false)
+        field.minLines = lines
+        field.addTextChangedListener(simpleWatcher { onEdit(it) })
+        box.addView(field, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        holder.addView(box)
+        if (!last) holder.addView(insetDivider())
     }
 
     private fun renderEdit() {
@@ -806,93 +990,145 @@ class MainActivity : AppCompatActivity() {
         topTitle.text = if (d.id.isEmpty()) "新建菜谱" else "编辑菜谱"
         topAction.text = "保存"
 
-        page.addView(section("成品照片"))
-        val coverHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(coverHolder)
+        // ① 成品照：白卡里一张圆角大图，卡片底部「更换 / 移除」两个文字按钮并排。
+        page.addView(section("成品照"))
+        val coverCard = groupCard()
+        val coverHolder = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(2))
+        }
+        coverCard.addView(coverHolder)
         refreshCover(coverHolder, d)
-        page.addView(button("从相册选成品照") {
+
+        lateinit var removeCover: android.widget.Button
+        removeCover = linkButton("移除成品照", Palette.DANGER) {
+            d.cover = null
+            refreshCover(coverHolder, d)
+            removeCover.visibility = android.view.View.GONE
+        }
+        removeCover.visibility =
+            if (d.cover != null) android.view.View.VISIBLE else android.view.View.GONE
+
+        val coverOps = row().apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(4), 0, dp(4), dp(2))
+        }
+        coverOps.addView(linkButton("更换成品照", Palette.ACCENT) {
             chooseMedia(arrayOf("image/*")) { uri ->
                 val n = Store.importMedia(this, uri, "image", null)
                 if (n != null) {
                     d.cover = n
                     refreshCover(coverHolder, d)
+                    removeCover.visibility = android.view.View.VISIBLE
                 } else toast("搬图失败")
             }
         })
+        coverOps.addView(removeCover)
+        coverCard.addView(insetDivider(10))
+        coverCard.addView(coverOps)
+        page.addView(coverCard)
 
+        // ② 菜名：分组卡里的单行大号字段，页面第一视觉焦点。
         page.addView(section("菜名"))
-        val nameInput = input("菜名", d.name)
+        val nameCard = groupCard()
+        val nameRow = formRow(54)
+        val nameInput = formField("菜名", d.name, size = 17f)
         nameInput.addTextChangedListener(simpleWatcher { d.name = it })
-        page.addView(nameInput, lpMatch())
+        nameRow.addView(nameInput, lpWeight(1f))
+        nameCard.addView(nameRow)
+        page.addView(nameCard)
 
-        page.addView(section("食材 + 用量"))
-        page.addView(hint("用量写「5g」或「少许」「半个」都行，照抄不改。"))
+        // ③ 食材：一整块分组卡，一行一样（图 / 名字 / 用量 / 删除同一水平线）。
+        page.addView(section("食材"))
         val ingHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.addView(ingHolder)
         buildRows(d.ingredients, ingHolder, "食材")
 
-        page.addView(section("调料 + 用量"))
+        // ④ 调料：与 ③ 完全同一套组件、同一间距。
+        page.addView(section("调料"))
         val seaHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.addView(seaHolder)
         buildRows(d.seasonings, seaHolder, "调料")
 
+        // ⑤ 操作步骤（每步一张分组卡）。
         page.addView(section("操作步骤"))
-        page.addView(hint("每一步的图和视频可放可不放，不填也能存。"))
         val stepHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.addView(stepHolder)
         buildSteps(d.steps, stepHolder)
 
-        page.addView(section("出品与储存（可留空）"))
-        specInput("色泽", "比如 红亮诱人、无焦糊色", d.color) { d.color = it }
-        specInput("口感", "比如 鲜嫩脱骨、咸鲜适口", d.taste) { d.taste = it }
-        specInput("形态", "比如 摆盘整齐、分布均匀", d.shape) { d.shape = it }
-        specInput("卫生标准", "比如 无杂质、无血水", d.hygiene) { d.hygiene = it }
-        specInput("储存规范", "怎么冷藏、冷冻、复热……", d.storage, 3) { d.storage = it }
+        // ⑥ 出品与储存：五项合并进一张分组卡，项间发丝分隔。
+        page.addView(section("出品与储存"))
+        val specCard = groupCard()
+        specInput(specCard, "色泽", "自己描述", d.color) { d.color = it }
+        specInput(specCard, "口感", "自己描述", d.taste) { d.taste = it }
+        specInput(specCard, "形态", "自己描述", d.shape) { d.shape = it }
+        specInput(specCard, "卫生标准", "自己描述", d.hygiene) { d.hygiene = it }
+        specInput(specCard, "储存规范", "怎么冷藏、冷冻、复热……", d.storage, 3, last = true) { d.storage = it }
+        page.addView(specCard)
 
-        page.addView(section("整段教程视频（可放可不放）"))
-        d.tutorial?.let { n ->
-            Store.videoFile(n)?.let { f -> page.addView(inlineVideo(f, "已挂：$n")) }
-        }
-        page.addView(button("从相册 / 下载目录选视频") {
-            chooseMedia(arrayOf("video/*")) { uri ->
-                val n = Store.importMedia(this, uri, "video", null)
-                if (n != null) {
-                    d.tutorial = n
-                    render()
-                } else toast("搬视频失败")
+        // ⑦ 整段教程视频：有视频 → 卡里就地播放器 + 移除行；无视频 → 一条添加入口。
+        page.addView(section("整段教程视频"))
+        val tutorialCard = groupCard()
+        val tutFile = d.tutorial?.let { Store.videoFile(it) }
+        if (tutFile != null) {
+            val tutHolder = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(10), dp(10), dp(2))
             }
-        })
-        if (d.tutorial != null) {
-            page.addView(smallButton("移除教程视频") {
+            tutHolder.addView(inlineVideo(tutFile, "已挂：" + d.tutorial))
+            tutorialCard.addView(tutHolder)
+            tutorialCard.addView(addRow("移除教程视频") {
                 d.tutorial = null
+                val pos = scroll.scrollY
                 render()
+                scroll.post { scroll.scrollTo(0, pos) }
+            })
+        } else {
+            tutorialCard.addView(addRow("＋ 从相册 / 下载目录选视频", divider = false) {
+                chooseMedia(arrayOf("video/*")) { uri ->
+                    val n = Store.importMedia(this, uri, "video", null)
+                    if (n != null) {
+                        d.tutorial = n
+                        val pos = scroll.scrollY
+                        render()
+                        scroll.post { scroll.scrollTo(0, pos) }
+                    } else toast("搬视频失败")
+                }
             })
         }
+        page.addView(tutorialCard)
 
-        val ops = row().apply { setPadding(0, dp(18), 0, dp(8)) }
+        // ⑧ 底部操作：保存（主按钮）+ 取消（次按钮），各占一半。
+        val ops = row().apply { setPadding(0, dp(16), 0, dp(10)) }
         val save = button("保存", accent = true) { saveDraft() }
-        val cancel = button("取消") {
-            draft = null
-            view = if (currentId.isEmpty()) "list" else "detail"
-            render()
-        }
+        val cancel = button("取消") { leaveEditNow() }
+        save.textSize = 16f
+        save.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        cancel.textSize = 16f
         ops.addView(save, lpWeight(1f).apply { rightMargin = dp(6) })
         ops.addView(cancel, lpWeight(1f).apply { leftMargin = dp(6) })
         page.addView(ops)
     }
 
     private fun saveDraft() {
-        val d = draft ?: return
+        if (!persistDraft()) return
+        view = "detail"
+        toast("存好了")
+        render()
+    }
+
+    /** 只负责把草稿落盘，不动当前页面；返回 false 表示菜名没填、没存。 */
+    private fun persistDraft(): Boolean {
+        val d = draft ?: return false
         if (d.name.trim().isEmpty()) {
             toast("菜名还没填")
-            return
+            return false
         }
         Store.save(d)
         currentId = d.id
         draft = null
-        view = "detail"
-        toast("存好了")
-        render()
+        editBase = null
+        return true
     }
 
     // ---------- 图文件夹 ----------
@@ -904,7 +1140,7 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(Palette.MUTED)
             textSize = 15f
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("改文件名")
             .setMessage("多个叫法用顿号隔开。改名后，靠旧名字配的菜谱会断链。")
             .setView(edit)
@@ -934,78 +1170,112 @@ class MainActivity : AppCompatActivity() {
         topTitle.text = "图文件夹"
         topAction.text = "＋ 导图"
 
-        page.addView(hint("图的文件名 = 食材名。多个叫法用顿号隔开，按整词全等比。"))
-        page.addView(hint("「盐」不会配到「粗盐」。改名会让靠旧名字配的行断链。"))
-        page.addView(hint("也可以直接在文件管理器里往 " + Store.publicRoot.absolutePath + "/images 丢图、改名。"))
 
-        val importRow = row()
-        val importImage = button("导入图片") {
+        // 导入入口：一张分组卡两条行，替掉原来的两个大胶囊按钮。
+        val importCard = groupCard()
+        importCard.addView(addRow("从相册导入图片", divider = false) {
             chooseMedia(arrayOf("image/*")) { uri ->
                 val n = Store.importMedia(this, uri, "image", null)
                 toast(if (n != null) "已搬进图文件夹：$n" else "搬图失败")
                 render()
             }
-        }
-        val importVideo = button("导入视频") {
+        })
+        importCard.addView(addRow("从相册导入视频") {
             chooseMedia(arrayOf("video/*")) { uri ->
                 val n = Store.importMedia(this, uri, "video", null)
                 toast(if (n != null) "已搬进视频文件夹：$n" else "搬视频失败")
                 render()
             }
-        }
-        importRow.addView(importImage, lpWeight(1f).apply { rightMargin = dp(6) })
-        importRow.addView(importVideo, lpWeight(1f).apply { leftMargin = dp(6) })
-        page.addView(importRow)
+        })
+        page.addView(importCard)
 
         val images = Store.images()
         page.addView(section("图片（${images.size}）"))
-        if (images.isEmpty()) page.addView(hint("还没有图。食材那行会只显示文字，菜谱照样能用。"))
-        images.forEach { f ->
-            val c = card()
-            val line = row()
-            line.addView(thumb(f, 52))
-            val info = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(10), 0, 0, 0)
-            }
-            info.addView(label(f.name, 14f, Palette.TEXT))
-            info.addView(label("叫法：" + ImageMatcher.aliases(f).joinToString(" / "), 11f))
-            val refs = countRefs(f.name, images)
-            info.addView(label("被 $refs 处引用", 11f, if (refs > 0) Palette.ACCENT else Palette.MUTED))
-            line.addView(info, lpWeight(1f))
-            c.addView(line)
+        if (images.isEmpty()) {
+            page.addView(hint("还没有图。食材那行会只显示文字，菜谱照样能用。"))
+        } else {
+            val listCard = groupCard()
+            images.forEachIndexed { i, f ->
+                if (i > 0) listCard.addView(insetDivider(72))
+                val refs = countRefs(f.name, images)
+                val r = formRow(64)
+                r.addView(thumb(f, 48))
 
-            val ops = row().apply { setPadding(0, dp(8), 0, 0) }
-            ops.addView(smallButton("改名") { renameDialog(f) })
-            ops.addView(smallButton("删图") {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("删掉 ${f.name}？")
-                    .setMessage("有 $refs 处引用会断链。")
-                    .setPositiveButton("删") { _, _ ->
-                        Store.deleteImage(f)
-                        render()
-                    }
-                    .setNegativeButton("取消", null)
-                    .show()
-            })
-            c.addView(ops)
-            page.addView(c)
+                val info = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(10), dp(4), dp(6), dp(4))
+                }
+                info.addView(label(f.name, 15f, Palette.TEXT))
+                info.addView(label("叫法：" + ImageMatcher.aliases(f).joinToString(" / "), 11f, Palette.MUTED))
+                info.addView(label(
+                    if (refs > 0) "被 $refs 处引用" else "还没被引用",
+                    11f, if (refs > 0) Palette.ACCENT else Palette.MUTED
+                ))
+                r.addView(info, lpWeight(1f))
+
+                // 行尾「更多」：点开再选改名 / 删图，列表本身保持干净。
+                val more = TextView(this).apply {
+                    text = "⋯"
+                    textSize = 20f
+                    setTextColor(Palette.MUTED)
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    setPadding(dp(12), 0, dp(6), 0)
+                    setOnClickListener { imageActions(f, refs) }
+                }
+                r.addView(more, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)
+                ))
+                listCard.addView(r)
+            }
+            page.addView(listCard)
         }
 
         val videos = Store.videos()
         page.addView(section("视频（${videos.size}）"))
-        if (videos.isEmpty()) page.addView(hint("还没有视频。"))
-        videos.forEach { f ->
-            val c = card()
-            c.addView(inlineVideo(f, f.name))
-            page.addView(c)
+        if (videos.isEmpty()) {
+            page.addView(hint("还没有视频。"))
+        } else {
+            val vCard = groupCard()
+            val holder = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+            }
+            videos.forEach { f ->
+                holder.addView(inlineVideo(f, f.name))
+            }
+            vCard.addView(holder)
+            page.addView(vCard)
         }
+    }
+
+    /** 图片行的操作：改名 / 删图，都放在一个弹窗里，列表不堆按钮。 */
+    private fun imageActions(f: File, refs: Int) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(f.name)
+            .setItems(arrayOf("改名", "删图")) { _, which ->
+                if (which == 0) {
+                    renameDialog(f)
+                } else {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("删掉 ${f.name}？")
+                        .setMessage(if (refs > 0) "有 $refs 处引用会断链。" else "这张图还没被任何菜谱引用。")
+                        .setPositiveButton("删") { _, _ ->
+                            Store.deleteImage(f)
+                            render()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     // ---------- 设置 ----------
 
     private fun confirmImport(uri: Uri) {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("覆盖现有数据？")
             .setMessage("会把现在这套菜谱整体换成 ZIP 里的那套。当前数据会先原样留一份。")
             .setPositiveButton("导入") { _, _ ->
@@ -1023,21 +1293,33 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** 设置里的一行「名称 —— 值」：名字在左，值右对齐，不发散。 */
+    private fun kvRow(name: String, value: String): LinearLayout {
+        val r = formRow(48)
+        r.addView(label(name, 15f, Palette.TEXT))
+        val v = label(value, 15f, Palette.MUTED).apply {
+            gravity = Gravity.END
+        }
+        r.addView(v, lpWeight(1f).apply { gravity = Gravity.END })
+        return r
+    }
+
     private fun renderSettings() {
         topTitle.text = "设置"
         topAction.text = ""
 
-        page.addView(title("数据"))
-        val info = card()
-        info.addView(label("格式版本：${Store.formatVersion()}（本软件认 ${Store.FORMAT_VERSION}）", 14f, Palette.TEXT))
-        info.addView(label("菜谱 ${Store.listRecipes().size} 道 · 图 ${Store.images().size} 张 · 视频 ${Store.videos().size} 段", 14f, Palette.TEXT))
-        info.addView(hint("文件夹：" + Store.publicRoot.absolutePath))
-        info.addView(hint("数据只在本机，公共目录里其他 App 也读得到。"))
+        page.addView(section("数据"))
+        val info = groupCard()
+        info.addView(kvRow("格式版本", "${Store.formatVersion()} 版 · 本软件认 ${Store.FORMAT_VERSION} 版"))
+        info.addView(insetDivider())
+        info.addView(kvRow("内容", "菜谱 ${Store.listRecipes().size} 道 · 图 ${Store.images().size} 张 · 视频 ${Store.videos().size} 段"))
+        info.addView(insetDivider())
+        info.addView(kvRow("位置", "公共 Documents/菜谱本"))
         page.addView(info)
 
         page.addView(section("整包存档"))
-        page.addView(hint("手机丢了、坏了、换手机，靠这一个 ZIP 捞回来。"))
-        page.addView(button("导出一个 ZIP 存档") {
+        val backupCard = groupCard()
+        backupCard.addView(addRow("导出一个 ZIP 存档", divider = false) {
             saveCallback = { uri ->
                 val ok = Backup.export(this, uri)
                 toast(if (ok) "导出好了" else "导出失败")
@@ -1050,13 +1332,17 @@ class MainActivity : AppCompatActivity() {
                 toast("打不开保存位置")
             }
         })
-        page.addView(button("从 ZIP 恢复（会覆盖现有数据）") {
+        backupCard.addView(addRow("从 ZIP 恢复") {
             chooseMedia(arrayOf("application/zip", "*/*")) { uri -> confirmImport(uri) }
         })
-        page.addView(hint("导入前会先把现有数据原样留一份，失败可回退。"))
+        page.addView(backupCard)
 
         page.addView(section("关于"))
-        page.addView(hint("菜谱本 RecipeBook v1.0"))
-        page.addView(hint("GPL-3.0 开源 · 数据由使用者自己填写"))
+        val about = groupCard()
+        about.addView(kvRow("版本", "菜谱本 RecipeBook v1.1"))
+        about.addView(insetDivider())
+        about.addView(kvRow("许可", "GPL-3.0 开源"))
+        page.addView(about)
+
     }
 }

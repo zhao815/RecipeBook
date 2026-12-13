@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FF121417</color>
-    <color name="accent">#FFE8A33D</color>
-    <color name="text">#FFECEFF3</color>
+    <!-- 浅色：Material 3 surface 体系，主色为品牌橙（压深保证对比度 ≥4.5:1） -->
+    <color name="bg">#FEF7FF</color>
+    <color name="card">#F7F2FA</color>
+    <color name="line">#CAC4D0</color>
+    <color name="border">#79747E</color>
+    <color name="text">#1D1B20</color>
+    <color name="muted">#49454F</color>
+    <color name="accent">#A95500</color>
+    <color name="danger">#B3261E</color>
+    <color name="accent_text">#FFFFFF</color>
+    <color name="seg_selected">#FFDCC2</color>
+    <color name="ripple">#1F000000</color>
 </resources>

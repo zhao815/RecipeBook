@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色：Material 3 深色 surface 体系 -->
+    <color name="bg">#141218</color>
+    <color name="card">#211F26</color>
+    <color name="line">#49454F</color>
+    <color name="border">#938F99</color>
+    <color name="text">#E6E1E5</color>
+    <color name="muted">#CAC4D0</color>
+    <color name="accent">#FFB86B</color>
+    <color name="danger">#F2B8B5</color>
+    <color name="accent_text">#3B2000</color>
+    <color name="seg_selected">#5C3A1E</color>
+    <color name="ripple">#33FFFFFF</color>
+</resources>

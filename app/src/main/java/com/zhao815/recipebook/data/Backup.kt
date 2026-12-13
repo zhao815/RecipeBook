@@ -1,4 +1,4 @@
-package com.example.recipebook.data
+package com.zhao815.recipebook.data
 
 import android.content.Context
 import android.net.Uri

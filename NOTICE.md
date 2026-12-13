@@ -5,6 +5,15 @@ Copyright (C) 2026 RecipeBook contributors
 
 本项目源代码以 **GNU General Public License v3.0（GPL-3.0）** 发布，完整许可文本见仓库根目录 [`LICENSE`](LICENSE)。
 
+## 第三方组件
+
+| 组件 | 版本 | 许可 | 用途 |
+|---|---|---|---|
+| AndroidX Core / AppCompat / Activity / RecyclerView | — | Apache-2.0 | 基础框架 |
+| Material Components for Android | 1.11.0 | Apache-2.0 | Material 3 组件（按钮、对话框） |
+
+以上组件均为开源软件，源码可在上表对应的官方渠道获取。
+
 ## 仓库内容与隐私声明
 
 - 本仓库**不含任何菜谱、照片、视频或用户数据**；所有内容由使用者在自己的设备上录入。

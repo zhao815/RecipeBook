@@ -1,4 +1,4 @@
-package com.example.recipebook.data
+package com.zhao815.recipebook.data
 
 import android.Manifest
 import android.content.Context
@@ -80,9 +80,17 @@ object Store {
         -1
     }
 
+    /** 菜谱列表缓存：搜索每敲一个字都会调这里，缓存住能少读一遍磁盘。 */
+    private var recipeCache: List<Recipe>? = null
+    private var recipeStamp: Long = -1
+
     fun listRecipes(): List<Recipe> {
         val files = recipesDir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
             ?: return emptyList()
+        // 目录里最新改动时间没变，说明没增删改，直接用缓存
+        val stamp = files.maxOfOrNull { it.lastModified() } ?: 0L
+        recipeCache?.let { if (stamp == recipeStamp) return it }
+
         val out = mutableListOf<Recipe>()
         for (f in files) {
             try {
@@ -91,7 +99,10 @@ object Store {
                 // 坏文件不拖垮整个列表
             }
         }
-        return out.sortedByDescending { it.updatedAt }
+        val sorted = out.sortedByDescending { it.updatedAt }
+        recipeCache = sorted
+        recipeStamp = stamp
+        return sorted
     }
 
     fun get(id: String): Recipe? = try {
